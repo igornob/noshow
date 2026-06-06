@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Agendar — Confirmô</title>
+<link rel="stylesheet" href="/css/styles.css">
+</head>
+<body>
+<nav class="nav"><div class="container">
+  <span class="brand">Confirm<b>ô</b></span><span></span>
+</div></nav>
+
+<div class="container narrow" style="padding:24px 20px 60px">
+  <div id="studioHead"></div>
+  <div class="steps" id="steps">
+    <div class="dot on"></div><div class="dot"></div><div class="dot"></div><div class="dot"></div>
+  </div>
+  <div class="card" id="stage"></div>
+</div>
+
+<script src="/app.js"></script>
+<script>
+const slug=location.pathname.split('/').filter(Boolean).pop();
+const S={ studio:null, services:[], service:null, date:null, time:null, name:'', phone:'', booking:null };
+
+function setStep(n){ document.querySelectorAll('#steps .dot').forEach((d,i)=>d.classList.toggle('on',i<n)); }
+const stage=document.getElementById('stage');
+
+function next7(){
+  const out=[]; const dn=['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];
+  for(let i=0;i<7;i++){ const d=new Date(); d.setDate(d.getDate()+i);
+    out.push({iso:d.toISOString().slice(0,10),dn:dn[d.getDay()],dd:d.getDate()}); }
+  return out;
+}
+
+async function init(){
+  try{
+    const data=await api('/api/public/'+slug);
+    S.studio=data.studio; S.services=data.services;
+    document.getElementById('studioHead').innerHTML=
+      `<h2 class="page" style="margin-top:8px">${S.studio.name}</h2><p class="sub">com ${S.studio.professional}</p>`;
+    renderServices();
+  }catch(ex){
+    document.getElementById('studioHead').innerHTML='<h2 class="page">Estúdio não encontrado</h2>';
+    stage.innerHTML='<p class="muted">Confira o link de agendamento.</p>';
+  }
+}
+
+function renderServices(){
+  setStep(1);
+  if(!S.services.length){ stage.innerHTML='<p class="muted">Este estúdio ainda não cadastrou serviços.</p>'; return; }
+  stage.innerHTML='<div class="section-title">Escolha o serviço</div>'+
+    S.services.map(s=>`<div class="choice" onclick="pickService('${s.id}')">
+      <div><div class="n">${s.name}</div><div class="d">${s.durationMin} min · sinal de ${s.depositPct}%</div></div>
+      <div style="font-weight:800">${money(s.price)}</div></div>`).join('');
+}
+
+function pickService(id){ S.service=S.services.find(s=>s.id===id); renderDate(); }
+
+async function renderDate(){
+  setStep(2);
+  const days=next7();
+  S.date=S.date||days[0].iso;
+  stage.innerHTML=`<div class="section-title">${S.service.name} · ${money(S.service.price)}</div>
+    <p class="muted" style="font-size:13px;margin:6px 0 12px">Escolha o dia e o horário</p>
+    <div class="daygrid" id="days"></div>
+    <div id="slots"></div>
+    <div style="margin-top:14px"><a href="#" onclick="renderServices();return false">← trocar serviço</a></div>`;
+  const dg=document.getElementById('days');
+  days.forEach(d=>{ const e=el(`<div class="day ${d.iso===S.date?'sel':''}"><div class="dn">${d.dn}</div><div class="dd">${d.dd}</div></div>`);
+    e.onclick=()=>{ S.date=d.iso; S.time=null; renderDate(); }; dg.appendChild(e); });
+  await loadSlots();
+}
+
+async function loadSlots(){
+  const box=document.getElementById('slots'); box.innerHTML='<p class="muted">Carregando horários...</p>';
+  const {slots}=await api(`/api/public/${slug}/slots?serviceId=${S.service.id}&date=${S.date}`);
+  if(!slots.length){
+    box.innerHTML=`<div class="alert err">Sem horários livres nesse dia.</div>
+      <button class="btn ghost block" style="margin-top:10px" onclick="renderWaitlist()">Entrar na lista de espera</button>`;
+    return;
+  }
+  box.innerHTML='<div class="slotgrid">'+slots.map(t=>`<div class="slot ${t===S.time?'sel':''}" onclick="pickSlot('${t}')">${t}</div>`).join('')+'</div>'+
+    (S.time?`<button class="btn block" style="margin-top:16px" onclick="renderDetails()">Continuar</button>`:'');
+}
+function pickSlot(t){ S.time=t; loadSlots(); }
+
+function renderDetails(){
+  setStep(3);
+  const dep=S.service.price*S.service.depositPct/100;
+  stage.innerHTML=`<div class="section-title">Seus dados</div>
+    <label>Nome</label><input id="cname" value="${S.name}" placeholder="Seu nome">
+    <label>WhatsApp</label><input id="cphone" value="${S.phone}" placeholder="(11) 99999-0000">
+    <div class="metric" style="margin-top:16px;background:var(--soft2)">
+      <div class="k">${S.service.name} · ${fmtDateBR(S.date)} às ${S.time}</div>
+      <div style="display:flex;justify-content:space-between;margin-top:6px"><span>Sinal (${S.service.depositPct}%)</span><b style="color:var(--accent-d)">${money(dep)}</b></div>
+      <div style="display:flex;justify-content:space-between;font-size:13px;color:var(--muted)"><span>Restante no dia</span><span>${money(S.service.price-dep)}</span></div>
+    </div>
+    <button class="btn block" style="margin-top:16px" onclick="startPayment()">Pagar sinal e reservar</button>
+    <div id="msg"></div>
+    <div style="margin-top:12px"><a href="#" onclick="renderDate();return false">← voltar</a></div>`;
+}
+
+async function startPayment(){
+  S.name=document.getElementById('cname').value.trim();
+  S.phone=document.getElementById('cphone').value.trim();
+  if(!S.name||!S.phone){ document.getElementById('msg').innerHTML='<div class="alert err">Preencha nome e WhatsApp.</div>'; return; }
+  try{
+    const r=await api(`/api/public/${slug}/book`,{method:'POST',body:{
+      serviceId:S.service.id,date:S.date,time:S.time,clientName:S.name,clientPhone:S.phone}});
+    S.booking=r; renderPix(r);
+  }catch(ex){ document.getElementById('msg').innerHTML='<div class="alert err">'+ex.message+'</div>'; }
+}
+
+function renderPix(r){
+  setStep(3);
+  stage.innerHTML=`<div class="section-title center">Pague o sinal via Pix</div>
+    <div class="center" style="font-size:28px;font-weight:800;color:var(--accent-d);margin:6px 0">${money(r.deposit)}</div>
+    <img class="qr" src="${r.pix.qrDataUrl}" alt="QR Pix">
+    <p class="muted center" style="font-size:13px">Pix copia e cola</p>
+    <div class="copybox">${r.pix.brcode}</div>
+    ${r.pix.live?'':'<div class="banner" style="margin-top:12px">Modo demo: clique abaixo para simular o pagamento.</div>'}
+    <button class="btn block teal" style="margin-top:14px" onclick="confirmPay()">${r.pix.live?'Já paguei':'Simular pagamento confirmado'}</button>
+    <p class="muted center" style="font-size:12px;margin-top:10px">A confirmação chega automática no seu WhatsApp.</p>`;
+}
+
+async function confirmPay(){
+  try{
+    const r=await api(`/api/public/booking/${S.booking.bookingId}/confirm-payment`,{method:'POST'});
+    renderDone(r.booking);
+  }catch(ex){ alert(ex.message); }
+}
+
+function renderDone(b){
+  setStep(4);
+  stage.innerHTML=`<div class="center">
+    <div style="font-size:46px">✅</div>
+    <h2 class="page" style="margin:6px 0">Horário garantido!</h2>
+    <p class="sub">Seu sinal foi confirmado.</p></div>
+    <div class="metric" style="background:var(--soft);text-align:left">
+      <div style="display:flex;justify-content:space-between;padding:4px 0"><span class="muted">Serviço</span><b>${b.service}</b></div>
+      <div style="display:flex;justify-content:space-between;padding:4px 0"><span class="muted">Data</span><b>${fmtDateBR(b.date)} às ${b.time}</b></div>
+      <div style="display:flex;justify-content:space-between;padding:4px 0"><span class="muted">Sinal pago</span><b>${money(b.deposit)}</b></div>
+      <div style="display:flex;justify-content:space-between;padding:4px 0"><span class="muted">Restante no dia</span><b>${money(b.total-b.deposit)}</b></div>
+      <div style="display:flex;justify-content:space-between;padding:4px 0"><span class="muted">Estúdio</span><b>${b.studio}</b></div>
+    </div>
+    <div class="chip purple" style="display:block;text-align:center;margin-top:14px;padding:10px">Detalhes enviados no seu WhatsApp 💜</div>`;
+}
+
+function renderWaitlist(){
+  stage.innerHTML=`<div class="section-title">Lista de espera</div>
+    <p class="muted" style="font-size:13px;margin:6px 0 12px">Avisamos no WhatsApp assim que vagar um horário de ${S.service.name}.</p>
+    <label>Nome</label><input id="wname" placeholder="Seu nome">
+    <label>WhatsApp</label><input id="wphone" placeholder="(11) 99999-0000">
+    <button class="btn block" style="margin-top:16px" onclick="joinWaitlist()">Entrar na lista</button>
+    <div id="msg"></div>
+    <div style="margin-top:12px"><a href="#" onclick="renderDate();return false">← voltar</a></div>`;
+}
+async function joinWaitlist(){
+  const name=document.getElementById('wname').value.trim(), phone=document.getElementById('wphone').value.trim();
+  if(!name||!phone){ document.getElementById('msg').innerHTML='<div class="alert err">Preencha nome e WhatsApp.</div>'; return; }
+  try{
+    await api(`/api/public/${slug}/waitlist`,{method:'POST',body:{serviceId:S.service.id,clientName:name,clientPhone:phone,preferredDate:S.date}});
+    stage.innerHTML='<div class="center"><div style="font-size:46px">📝</div><h2 class="page">Você está na lista!</h2><p class="sub">A gente te chama no WhatsApp quando vagar.</p></div>';
+    setStep(4);
+  }catch(ex){ document.getElementById('msg').innerHTML='<div class="alert err">'+ex.message+'</div>'; }
+}
+
+init();
+</script>
+</body>
+</html>

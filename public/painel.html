@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Painel — Confirmô</title>
+<link rel="stylesheet" href="/css/styles.css">
+</head>
+<body>
+<nav class="nav"><div class="container">
+  <span class="brand">Confirm<b>ô</b></span>
+  <div>
+    <a href="/painel" class="active">Painel</a>
+    <a href="/servicos">Serviços</a>
+    <a id="publicLink" href="#" target="_blank">Página pública ↗</a>
+    <a href="#" onclick="logout();return false">Sair</a>
+  </div>
+</div></nav>
+
+<div class="container" style="padding:24px 20px 60px">
+  <div id="demoBanner"></div>
+  <h2 class="page" id="hello">Painel</h2>
+  <p class="sub" id="monthLabel"></p>
+
+  <!-- métricas -->
+  <div class="grid cols-4" id="metrics" style="margin-bottom:8px"></div>
+  <div class="metric" id="payback" style="margin:8px 0 26px;background:#e8fbf4;color:var(--teal-d);text-align:center;font-weight:700"></div>
+
+  <div class="grid cols-2" style="align-items:start">
+    <!-- agenda -->
+    <div class="card">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
+        <div class="section-title" style="margin:0">Agenda</div>
+        <input type="date" id="dateSel" style="width:auto">
+      </div>
+      <div id="agenda"></div>
+      <div class="metric" id="guaranteed" style="margin-top:14px;background:var(--soft2);color:var(--accent-d);text-align:center;font-weight:700"></div>
+    </div>
+
+    <!-- lista de espera -->
+    <div class="card">
+      <div class="section-title">Lista de espera &amp; recuperação</div>
+      <p class="muted" style="font-size:13px;margin-bottom:10px">Quando você cancela um horário, o Confirmô oferece a vaga para essas pessoas. No demo, clique em “Aceitou (SIM)” para simular a resposta.</p>
+      <div id="waitlist"></div>
+    </div>
+  </div>
+</div>
+
+<script src="/app.js"></script>
+<script>
+let USER=null;
+const todayStr=new Date().toISOString().slice(0,10);
+
+function logout(){ api('/api/auth/logout',{method:'POST'}).finally(()=>location.href='/'); }
+
+async function loadMetrics(){
+  const m=await api('/api/dashboard/metrics');
+  document.getElementById('monthLabel').textContent='Visão geral · '+m.month;
+  document.getElementById('metrics').innerHTML=`
+    <div class="metric hero" style="grid-column:span 2"><div class="k">Receita recuperada no mês</div><div class="v">${money(m.receitaRecuperada)}</div></div>
+    <div class="metric"><div class="v">${m.faltasEvitadas}</div><div class="k">Faltas evitadas (sinal pago)</div></div>
+    <div class="metric"><div class="v">${m.horariosReenchidos}</div><div class="k">Horários reenchidos</div></div>
+    <div class="metric"><div class="v">${money(m.sinaisRecebidos)}</div><div class="k">Sinais recebidos</div></div>
+    <div class="metric"><div class="v">${m.noShowRate}%</div><div class="k">Taxa de no-show</div></div>
+    <div class="metric"><div class="v">${m.totals.agendamentos}</div><div class="k">Agendamentos no mês</div></div>
+    <div class="metric"><div class="v">${m.totals.confirmados}</div><div class="k">Confirmados agora</div></div>`;
+  document.getElementById('payback').textContent =
+    `O Confirmô já se pagou ${m.pagouVezes}x este mês (base: plano Pro R$197)`;
+}
+
+async function loadAgenda(){
+  const date=document.getElementById('dateSel').value||todayStr;
+  const {bookings}=await api('/api/bookings?date='+date);
+  const box=document.getElementById('agenda'); box.innerHTML='';
+  if(!bookings.length){ box.innerHTML='<p class="muted" style="padding:14px 0">Nenhum agendamento nesse dia.</p>'; }
+  let guaranteed=0;
+  bookings.forEach(b=>{
+    if(['confirmed','completed'].includes(b.status)) guaranteed+=b.totalPrice;
+    const actions = ['confirmed','pending_deposit'].includes(b.status) ? `
+      <button class="btn sm teal" onclick="act('${b.id}','complete')">Concluir</button>
+      <button class="btn sm danger" onclick="act('${b.id}','noshow')">Faltou</button>
+      <button class="btn sm ghost" onclick="act('${b.id}','cancel')">Cancelar</button>` : '';
+    box.appendChild(el(`<div class="lrow">
+      <div class="time">${b.time}</div>
+      <div class="who"><div class="n">${b.clientName}</div><div class="s">${b.serviceName} · ${money(b.totalPrice)} ${b.source==='waitlist'?'· 🔄 da lista':''}</div></div>
+      <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end">${statusChip[b.status]||''}${actions}</div>
+    </div>`));
+  });
+  document.getElementById('guaranteed').textContent='Receita garantida nesse dia: '+money(guaranteed);
+}
+
+async function act(id,what){
+  try{
+    const r=await api('/api/bookings/'+id+'/'+what,{method:'POST'});
+    if(what==='cancel' && r.offered>=0){
+      alert(`Horário liberado. ${r.offered} pessoa(s) da lista de espera foram avisadas no WhatsApp. Veja o painel de recuperação →`);
+    }
+    await refresh();
+  }catch(ex){ alert(ex.message); }
+}
+
+async function loadWaitlist(){
+  const {waitlist}=await api('/api/waitlist');
+  const box=document.getElementById('waitlist'); box.innerHTML='';
+  if(!waitlist.length){ box.innerHTML='<p class="muted" style="padding:10px 0">Ninguém na lista de espera.</p>'; return; }
+  waitlist.forEach(w=>{
+    const offered=w.status==='offered';
+    const tag = offered
+      ? `<span class="chip purple">Vaga oferecida: ${fmtDateBR(w.offeredSlot.date)} ${w.offeredSlot.time}</span>`
+      : '<span class="chip gray">Aguardando</span>';
+    const btn = offered ? `<button class="btn sm teal" onclick="accept('${w.id}')">Aceitou (SIM)</button>` : '';
+    box.appendChild(el(`<div class="lrow">
+      <div class="who"><div class="n">${w.clientName}</div><div class="s">${w.clientPhone}</div></div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end">${tag}${btn}</div>
+    </div>`));
+  });
+}
+
+async function accept(id){
+  try{
+    const r=await api('/api/waitlist/'+id+'/accept',{method:'POST'});
+    alert('Horário reenchido! '+money(r.recovered)+' recuperados e cliente confirmado no WhatsApp.');
+    await refresh();
+  }catch(ex){ alert(ex.message); }
+}
+
+async function refresh(){ await Promise.all([loadMetrics(),loadAgenda(),loadWaitlist()]); }
+
+(async ()=>{
+  USER=await requireUser(); if(!USER) return;
+  document.getElementById('hello').textContent='Oi, '+USER.name.split(' ')[0]+' 👋';
+  document.getElementById('publicLink').href='/b/'+USER.slug;
+  document.getElementById('dateSel').value=todayStr;
+  document.getElementById('dateSel').addEventListener('change',loadAgenda);
+  const cfg=await api('/api/config');
+  if(!cfg.pixLive||!cfg.whatsappLive){
+    document.getElementById('demoBanner').innerHTML='<div class="banner">Modo demonstração — Pix e WhatsApp simulados. Configure as chaves no .env para ativar de verdade.</div>';
+  }
+  await refresh();
+})();
+</script>
+</body>
+</html>

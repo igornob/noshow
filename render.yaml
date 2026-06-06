@@ -1,0 +1,21 @@
+# Blueprint do Render. Com este arquivo no repositório, o Render configura
+# tudo sozinho — você só conecta o repo. Veja https://render.com/docs/blueprint-spec
+services:
+  - type: web
+    name: confirmo-noshow
+    runtime: node
+    plan: free
+    region: oregon
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /api/config
+    envVars:
+      - key: SESSION_SECRET
+        generateValue: true        # o Render gera um segredo seguro automaticamente
+      # Integrações reais (opcionais). Deixe em branco para rodar em modo demo.
+      - key: MERCADOPAGO_ACCESS_TOKEN
+        sync: false
+      - key: WHATSAPP_TOKEN
+        sync: false
+      - key: WHATSAPP_PHONE_ID
+        sync: false

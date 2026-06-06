@@ -1,0 +1,20 @@
+{
+  "name": "noshow",
+  "version": "0.1.0",
+  "description": "Confirmô — sistema que acaba com o no-show de profissionais de beleza: cobra sinal via Pix, confirma pelo WhatsApp e reenche horários vagos pela lista de espera.",
+  "type": "module",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "seed": "node src/seed.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "express": "^4.19.2",
+    "qrcode": "^1.5.4"
+  },
+  "license": "UNLICENSED"
+}

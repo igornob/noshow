@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Confirmô — acabe com as faltas</title>
+<link rel="stylesheet" href="/css/styles.css">
+</head>
+<body>
+<nav class="nav"><div class="container">
+  <span class="brand">Confirm<b>ô</b></span>
+  <span></span>
+</div></nav>
+
+<section class="hero"><div class="container" style="display:grid;grid-template-columns:1fr 420px;gap:40px;align-items:center">
+  <div>
+    <span class="pill">Para lash designers, nail artists, micro &amp; tattoo</span>
+    <h1>Pare de perder dinheiro com <span class="hl">cliente que falta</span>.</h1>
+    <p>Cobra o sinal no Pix automaticamente, confirma pelo WhatsApp e reenche os horários vagos sozinho. Sua cadeira nunca mais fica vazia.</p>
+  </div>
+  <div class="card" style="color:var(--ink)">
+    <div class="tabs">
+      <button id="tabLogin" class="active" onclick="showTab('login')">Entrar</button>
+      <button id="tabReg" onclick="showTab('reg')">Criar conta</button>
+    </div>
+
+    <form id="loginForm">
+      <label>E-mail</label><input type="email" id="lemail" required placeholder="voce@email.com">
+      <label>Senha</label><input type="password" id="lpass" required placeholder="••••••••">
+      <div style="margin-top:16px"><button class="btn block" type="submit">Entrar</button></div>
+      <p class="muted center" style="font-size:12px;margin-top:12px">Demo: demo@confirmo.app / demo1234</p>
+    </form>
+
+    <form id="regForm" class="hidden">
+      <label>Seu nome</label><input id="rname" required placeholder="Bella Martins">
+      <label>Nome do estúdio</label><input id="rstudio" required placeholder="Studio Bella Cílios">
+      <div class="row">
+        <div><label>WhatsApp</label><input id="rphone" placeholder="(11) 99999-0000"></div>
+        <div><label>Sinal padrão (%)</label><input id="rdep" type="number" value="25"></div>
+      </div>
+      <label>E-mail</label><input type="email" id="remail" required placeholder="voce@email.com">
+      <label>Senha</label><input type="password" id="rpass" required placeholder="crie uma senha">
+      <div style="margin-top:16px"><button class="btn block teal" type="submit">Criar conta grátis</button></div>
+    </form>
+
+    <div id="msg"></div>
+  </div>
+</div></section>
+
+<section class="container" style="padding:40px 20px">
+  <div class="grid cols-3">
+    <div class="card"><div class="section-title">💸 Sinal no Pix</div><p class="muted">O cliente paga um sinal (você define o %) e o horário só trava com o Pix confirmado. Quem paga, comparece.</p></div>
+    <div class="card"><div class="section-title">💬 WhatsApp automático</div><p class="muted">Confirmação na hora e lembretes automáticos antes do horário. Sem digitar nada.</p></div>
+    <div class="card"><div class="section-title">🔄 Reenche sozinho</div><p class="muted">Cancelou? A lista de espera é acionada e o buraco vira receita de novo.</p></div>
+  </div>
+</section>
+
+<script src="/app.js"></script>
+<script>
+function showTab(t){
+  document.getElementById('tabLogin').classList.toggle('active', t==='login');
+  document.getElementById('tabReg').classList.toggle('active', t==='reg');
+  document.getElementById('loginForm').classList.toggle('hidden', t!=='login');
+  document.getElementById('regForm').classList.toggle('hidden', t!=='reg');
+  document.getElementById('msg').innerHTML='';
+}
+function err(m){ document.getElementById('msg').innerHTML='<div class="alert err">'+m+'</div>'; }
+
+document.getElementById('loginForm').addEventListener('submit', async (e)=>{
+  e.preventDefault();
+  try{
+    await api('/api/auth/login',{method:'POST',body:{email:lemail.value,password:lpass.value}});
+    location.href='/painel';
+  }catch(ex){ err(ex.message); }
+});
+document.getElementById('regForm').addEventListener('submit', async (e)=>{
+  e.preventDefault();
+  try{
+    await api('/api/auth/register',{method:'POST',body:{
+      name:rname.value, studioName:rstudio.value, phone:rphone.value,
+      depositDefault:rdep.value, email:remail.value, password:rpass.value
+    }});
+    location.href='/servicos';
+  }catch(ex){ err(ex.message); }
+});
+
+// se já logado, vai pro painel
+api('/api/auth/me').then(({user})=>{ if(user) location.href='/painel'; }).catch(()=>{});
+</script>
+</body>
+</html>

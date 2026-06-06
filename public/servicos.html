@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Serviços — Confirmô</title>
+<link rel="stylesheet" href="/css/styles.css">
+</head>
+<body>
+<nav class="nav"><div class="container">
+  <span class="brand">Confirm<b>ô</b></span>
+  <div>
+    <a href="/painel">Painel</a>
+    <a href="/servicos" class="active">Serviços</a>
+    <a id="publicLink" href="#" target="_blank">Página pública ↗</a>
+    <a href="#" onclick="logout();return false">Sair</a>
+  </div>
+</div></nav>
+
+<div class="container" style="padding:24px 20px 60px">
+  <h2 class="page">Seus serviços</h2>
+  <p class="sub">Defina o preço e o sinal (%) de cada serviço. O cliente paga o sinal ao agendar.</p>
+
+  <div class="card" style="margin-bottom:20px">
+    <div class="section-title">Seu link de agendamento</div>
+    <div class="row" style="align-items:center;margin-top:6px">
+      <div class="copybox" id="shareBox"></div>
+      <button class="btn sm" style="flex:0 0 auto" onclick="copyLink()">Copiar</button>
+    </div>
+    <p class="muted" style="font-size:12px;margin-top:8px">Coloque na bio do Instagram. Clientes agendam e pagam o sinal sozinhos.</p>
+  </div>
+
+  <div class="grid cols-2" style="align-items:start">
+    <div class="card">
+      <div class="section-title" id="formTitle">Novo serviço</div>
+      <form id="svcForm">
+        <input type="hidden" id="svcId">
+        <label>Nome do serviço</label><input id="sname" required placeholder="Volume Russo">
+        <div class="row">
+          <div><label>Duração (min)</label><input id="sdur" type="number" value="120"></div>
+          <div><label>Preço (R$)</label><input id="sprice" type="number" step="0.01" required placeholder="280"></div>
+          <div><label>Sinal (%)</label><input id="sdep" type="number" value="25"></div>
+        </div>
+        <div id="depInfo" class="muted" style="font-size:13px;margin-top:8px"></div>
+        <div style="margin-top:16px;display:flex;gap:10px">
+          <button class="btn" type="submit">Salvar serviço</button>
+          <button class="btn ghost hidden" id="cancelEdit" type="button" onclick="resetForm()">Cancelar</button>
+        </div>
+        <div id="msg"></div>
+      </form>
+    </div>
+
+    <div class="card">
+      <div class="section-title">Serviços cadastrados</div>
+      <div id="list"></div>
+    </div>
+  </div>
+</div>
+
+<script src="/app.js"></script>
+<script>
+let USER=null;
+function logout(){ api('/api/auth/logout',{method:'POST'}).finally(()=>location.href='/'); }
+function copyLink(){ navigator.clipboard.writeText(location.origin+'/b/'+USER.slug); alert('Link copiado!'); }
+
+function updateDepInfo(){
+  const p=parseFloat(sprice.value)||0, d=parseFloat(sdep.value)||0;
+  depInfo.textContent = p? `Sinal de ${d}% = ${money(p*d/100)} cobrado no agendamento.` : '';
+}
+['input','change'].forEach(ev=>{ sprice.addEventListener(ev,updateDepInfo); sdep.addEventListener(ev,updateDepInfo); });
+
+function resetForm(){
+  svcForm.reset(); svcId.value=''; sdur.value=120; sdep.value=25;
+  formTitle.textContent='Novo serviço'; cancelEdit.classList.add('hidden'); msg.innerHTML=''; updateDepInfo();
+}
+
+async function loadList(){
+  const {services}=await api('/api/services');
+  const box=document.getElementById('list'); box.innerHTML='';
+  if(!services.length){ box.innerHTML='<p class="muted" style="padding:10px 0">Nenhum serviço ainda. Crie o primeiro ao lado.</p>'; return; }
+  services.forEach(s=>{
+    box.appendChild(el(`<div class="lrow">
+      <div class="who"><div class="n">${s.name}</div><div class="s">${s.durationMin} min · ${money(s.price)} · sinal ${s.depositPct}% (${money(s.price*s.depositPct/100)})</div></div>
+      <div style="display:flex;gap:6px">
+        <button class="btn sm ghost" onclick='edit(${JSON.stringify(JSON.stringify(s))})'>Editar</button>
+        <button class="btn sm danger" onclick="del('${s.id}')">Excluir</button>
+      </div>
+    </div>`));
+  });
+}
+
+function edit(json){
+  const s=JSON.parse(json);
+  svcId.value=s.id; sname.value=s.name; sdur.value=s.durationMin; sprice.value=s.price; sdep.value=s.depositPct;
+  formTitle.textContent='Editar serviço'; cancelEdit.classList.remove('hidden'); updateDepInfo();
+  window.scrollTo({top:0,behavior:'smooth'});
+}
+
+async function del(id){
+  if(!confirm('Excluir este serviço?')) return;
+  await api('/api/services/'+id,{method:'DELETE'}); loadList();
+}
+
+svcForm.addEventListener('submit', async (e)=>{
+  e.preventDefault();
+  const body={name:sname.value,durationMin:sdur.value,price:sprice.value,depositPct:sdep.value};
+  try{
+    if(svcId.value){ await api('/api/services/'+svcId.value,{method:'PUT',body}); }
+    else { await api('/api/services',{method:'POST',body}); }
+    resetForm(); loadList();
+  }catch(ex){ msg.innerHTML='<div class="alert err">'+ex.message+'</div>'; }
+});
+
+(async ()=>{
+  USER=await requireUser(); if(!USER) return;
+  document.getElementById('publicLink').href='/b/'+USER.slug;
+  document.getElementById('shareBox').textContent=location.origin+'/b/'+USER.slug;
+  updateDepInfo(); loadList();
+})();
+</script>
+</body>
+</html>
